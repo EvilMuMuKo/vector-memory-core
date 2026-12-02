@@ -102,4 +102,31 @@ for (clusters, perCluster) in [(20, 50), (100, 100), (200, 500)] {
 
     print("\(n) | \(String(format: "%.2f", bruteMs)) | \(String(format: "%.3f", hnswRecall)) | \(String(format: "%.1f", hnswUs)) | \(String(format: "%.3f", int8Recall)) | \(String(format: "%.2f", int8Us))")
 }
+
+// M sweep: the ef-plateau analysis showed recall saturates regardless of
+// search width (0.927 at ef 365..1000) — the lever is graph density M.
+// This sweep is the permanent evidence for the default parameter choice.
+print("M sweep at 100k tight-cluster scale (ef=365):")
+do {
+    let (corpus, _, _) = makeCorpus(dim: dim, clusters: 200, perCluster: 500, seed: 42)
+    var rng = SplitMix64(state: 7)
+    let qidx = (0..<15).map { _ in Int(rng.next() % UInt64(corpus.count)) }
+    let truths = qidx.map { Set(bruteForceTopK(query: corpus[$0], corpus: corpus, k: 10)) }
+    for m in [16, 24, 32] {
+        var params = HNSWIndex.Parameters()
+        params.maxConnections = m
+        var index = HNSWIndex(dimensions: dim, parameters: params)
+        let tb = Date()
+        for (i, v) in corpus.enumerated() { _ = index.insert(id: i, vector: v) }
+        let buildS = Date().timeIntervalSince(tb)
+        var hits = 0
+        let t0 = Date()
+        for (i, qi) in qidx.enumerated() {
+            let r = index.query(vector: corpus[qi], count: 10, candidateCount: 365)
+            hits += r.filter { truths[i].contains($0.id) }.count
+        }
+        let us = Date().timeIntervalSince(t0) * 1e6 / 15
+        print("M \(m): recall@10 \(String(format: "%.3f", Double(hits)/150.0)) latency \(String(format: "%.0f", us))us build \(String(format: "%.1f", buildS))s")
+    }
+}
 print("done")

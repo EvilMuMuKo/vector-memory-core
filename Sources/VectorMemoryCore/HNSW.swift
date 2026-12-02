@@ -27,6 +27,11 @@ public struct HNSWIndex: Sendable {
             1.0 / log(Double(maxConnections))
         }
         public static let `default` = Parameters()
+
+        public init(maxConnections: Int = 16, constructionCandidateCount: Int = 128) {
+            self.maxConnections = maxConnections
+            self.constructionCandidateCount = constructionCandidateCount
+        }
     }
 
     public struct SearchResult: Equatable, Sendable {
