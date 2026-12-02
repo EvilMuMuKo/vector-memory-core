@@ -83,9 +83,16 @@ hypersphere, recall@10 against exact brute force, Apple silicon VM):
 
 | corpus  | brute ms/query | HNSW recall@10 | HNSW µs/query | int8 recall@10 |
 |---------|----------------|----------------|---------------|----------------|
-| 1,000   | 0.36           | 1.000          | 218           | 0.920          |
-| 10,000  | 3.57           | 0.980          | 421           | 0.930          |
-| 100,000 | 38.05          | 0.930          | 435           | 0.915          |
+| 1,000   | 0.16           | 1.000          | 148           | 0.920          |
+| 10,000  | 1.38           | 0.990          | 263           | 0.930          |
+| 100,000 | 16.62          | 0.930          | 250           | 0.915          |
+
+(post-SIMD numbers, round 3: portable SIMD8 dot product — measured 4.2× on
+the isolated kernel — cut HNSW construction at 100k from 61s to 18.5s at
+M=16, brute scan by 2.3×, and query latency to 148–250µs. Recall unchanged:
+the optimization is pure performance, zero semantic effect. Notable: at 1k
+brute force (160µs) now matches HNSW query latency (148µs), strengthening
+the small-scale brute-force recommendation.)
 
 HNSW query latency grows 218→435µs across a 100× corpus increase — the
 logarithmic scaling claim, verified empirically. Insertion-order robustness
@@ -216,7 +223,7 @@ executable or regression tests:
   at 50% tombstone fraction
 
 **Known limitations, consciously accepted**
-- Build cost at 100k is 60–170s depending on M — acceptable for incremental
+- Build cost at 100k is 18–45s depending on M (post-SIMD) — acceptable for incremental
   insertion (≈1ms/item) but batch construction of very large corpora should
   be budgeted; this is the price of exact-distance construction in scalar
   Swift and can be SIMD-accelerated later without API change

@@ -53,3 +53,8 @@ let nearest = index.search(query: query, count: 10)
 ```
 
 Pure Swift, no dependencies, Swift 5.9+.
+
+## Versioning
+
+Releases are tagged semver. Consumers should depend on version tags, not the
+main branch — the validation matrix is reproduced before each tag.

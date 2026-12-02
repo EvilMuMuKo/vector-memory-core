@@ -69,11 +69,7 @@ public struct HNSWIndex: Sendable {
     /// Cosine distance in [0, 2] for unit vectors; inputs are normalized at
     /// insertion so inner product is cosine similarity.
     private func distance(_ a: [Float], _ b: [Float]) -> Float {
-        var dot: Float = 0
-        for index in 0..<dimensions {
-            dot += a[index] * b[index]
-        }
-        return max(0, 1 - dot)
+        max(0, 1 - simdDot(a, b))
     }
 
     private mutating func drawLevel() -> Int {
