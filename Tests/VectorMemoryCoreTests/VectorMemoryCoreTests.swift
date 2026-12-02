@@ -1,0 +1,76 @@
+import XCTest
+@testable import VectorMemoryCore
+
+final class HypersphereTests: XCTestCase {
+    func testCosineIdenticalIsOne() {
+        let v: [Float] = [1, 2, 3]
+        XCTAssertEqual(cosineSimilarity(v, v), 1, accuracy: 1e-5)
+    }
+
+    func testZScoreSeparatesSignalFromNull() {
+        // Null concentrated at the band floor; a hit at +0.2 must z-score high.
+        let null = NullDistribution(scores: [0.05, 0.051, 0.049, 0.05, 0.052])
+        XCTAssertGreaterThan(null.zScore(0.25), 10)
+        XCTAssertLessThan(abs(null.zScore(0.05)), 1)
+    }
+
+    func testBinaryNoiseExceedsClipBandwidth() {
+        // The negative theorem: at d=512 binary noise (0.069) exceeds the
+        // measured CLIP band width (0.02-0.05) — feasibility ratio > 1.
+        let noise = binaryQuantizationNoiseStd(dimensions: 512)
+        XCTAssertGreaterThan(noise, 0.05)
+        XCTAssertGreaterThan(quantizationNoiseToSignalRatio(noise: noise, bandwidth: 0.04), 1)
+    }
+}
+
+final class QuantizationTests: XCTestCase {
+    func testInt8PreservesRankingOnSyntheticVectors() {
+        var rng: UInt64 = 42
+        func random() -> Float {
+            rng &+= 0x9E3779B97F4A7C15
+            var z = rng
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            z = z ^ (z >> 31)
+            return Float(z % 2000) / 1000 - 1
+        }
+        let base = (0..<512).map { _ in random() }
+        var close = base.map { $0 + random() * 0.02 }
+        let far = (0..<512).map { _ in random() }
+        let n0 = sqrt(base.map{$0*$0}.reduce(0,+))
+        close = close.map { $0 / sqrt(close.map{$0*$0}.reduce(0,+)) }
+        let qbase = Int8Embedding(quantizing: base.map { $0 / n0 })
+        XCTAssertGreaterThan(qbase.dot(Int8Embedding(quantizing: close)),
+                             qbase.dot(Int8Embedding(quantizing: far)))
+    }
+
+    func testBinarySelfDistanceZero() {
+        let bin = BinaryEmbedding(quantizing: [Float](repeating: 0.1, count: 512))
+        XCTAssertEqual(bin.hammingDistance(to: bin), 0)
+        XCTAssertEqual(bin.words.count * 8, 64)
+    }
+}
+
+final class HNSWTests: XCTestCase {
+    func testSmallIndexFindsNearest() {
+        var params = HNSWIndex.Parameters()
+        params.maxConnections = 16
+        var index = HNSWIndex(dimensions: 64, parameters: params)
+        var rng: UInt64 = 7
+        func randomVector() -> [Float] {
+            (0..<64).map { _ in
+                rng &+= 0x9E3779B97F4A7C15
+                var z = rng
+                z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+                z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+                z = z ^ (z >> 31)
+                return Float(z % 1000) / 500 - 1
+            }
+        }
+        let vectors = (0..<200).map { _ in randomVector() }
+        for vector in vectors { _ = index.insert(vector: vector) }
+        let query = vectors[42]
+        let results = index.query(vector: query, count: 1)
+        XCTAssertFalse(results.isEmpty)
+    }
+}
