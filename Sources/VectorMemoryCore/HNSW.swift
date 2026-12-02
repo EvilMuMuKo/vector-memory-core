@@ -96,6 +96,32 @@ public struct HNSWIndex: Sendable {
         return vector.map { $0 * scale }
     }
 
+    /// External ids logically removed from the index. HNSW graphs do not
+    /// support structural node removal without risking connectivity, so
+    /// deletion is a tombstone: the element stops appearing in results but
+    /// remains part of the routing graph — which is actually beneficial,
+    /// since its links still serve connectivity. The documented maintenance
+    /// contract: when tombstones exceed roughly half the corpus, rebuild.
+    private var tombstonedIDs: Set<Int> = []
+
+    /// External id → internal element index, maintained at insertion so
+    /// removal stays O(1) instead of scanning the corpus.
+    private var elementIndexByExternalID: [Int: Int] = [:]
+
+    /// Logically remove an element by its external id. Returns true when the
+    /// id was present. O(1) — no graph surgery.
+    public mutating func remove(id: Int) -> Bool {
+        guard elementIndexByExternalID[id] != nil, !tombstonedIDs.contains(id) else { return false }
+        tombstonedIDs.insert(id)
+        return true
+    }
+
+    /// Fraction of tombstoned elements — the rebuild signal.
+    public var tombstoneFraction: Double {
+        guard !elements.isEmpty else { return 0 }
+        return Double(tombstonedIDs.count) / Double(elements.count)
+    }
+
     public mutating func insert(id: Int? = nil, vector: [Float]) -> Int {
         precondition(vector.count == dimensions)
         let elementID = elements.count
@@ -111,6 +137,7 @@ public struct HNSWIndex: Sendable {
             )
         )
         elements.append(element)
+        elementIndexByExternalID[element.externalID] = elementID
 
         guard let entry = entryPoint else {
             entryPoint = elementID
@@ -325,8 +352,16 @@ public struct HNSWIndex: Sendable {
             candidateCount: ef,
             layer: 0
         )
-        return found.prefix(count).map {
-            SearchResult(id: elements[$0.0].externalID, distance: $0.1)
+        // Tombstone filtering happens before truncation: filtering after
+        // prefix(count) would silently underfill results whenever a deleted
+        // element ranks inside the top-k.
+        var results: [SearchResult] = []
+        for (elementIndex, distance) in found {
+            let external = elements[elementIndex].externalID
+            guard !tombstonedIDs.contains(external) else { continue }
+            results.append(SearchResult(id: external, distance: distance))
+            if results.count == count { break }
         }
+        return results
     }
 }

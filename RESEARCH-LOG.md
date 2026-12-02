@@ -55,6 +55,19 @@ reopens the quantization analysis — must read full paper before revising.
 - [x] scaling validation matrix in MATH.md §5: HNSW 87x speedup at 100k,
       recall 0.93, logarithmic scaling empirically verified
 - [x] insertion-order robustness: clustered 0.973 vs shuffled 1.0 @10k
-- [ ] ROUND 2 candidates: ef auto-scaling tune (0.93→0.95?), Jégou PQ deep
-      read, SIMD int8 dot product, deletion support analysis
+## ROUND 2 COMPLETE (2026-12-03)
+- [x] ef plateau discovery: recall saturates at 0.927 for ef 365→1000 while
+      latency triples — search width is NOT the lever; documented
+- [x] M sweep embedded in permanent benchmark: 16→0.927/24→0.900/32→0.940,
+      non-monotonic within build variance (150 samples, ±0.02) — 0.93 is the
+      practical ceiling for tight-cluster high-dim at reasonable cost
+- [x] defect 4 fully closed: Parameters init + properties were internal —
+      consumers could not customize at all
+- [x] MATH.md §9: PQ consciously not implemented — trained-codebook coupling
+      violates embedding-source agnosticism; documented as the correct answer
+      for the billion-scale regime in dedicated infrastructure
+- [x] tombstone deletion: O(1) remove, no underfill, rebuild guidance at
+      50% tombstones — the consumer-critical feature (clipboard deletion)
+- [ ] ROUND 3 candidates: larger query samples for tighter recall estimates,
+      build-cost optimization (61-170s at 100k), SIMD int8
 - [ ] stability gate → then consumer update

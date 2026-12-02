@@ -52,6 +52,22 @@ final class QuantizationTests: XCTestCase {
 }
 
 final class HNSWTests: XCTestCase {
+    func testTombstoneDeletionHidesElementWithoutUnderfill() {
+        var index = HNSWIndex(dimensions: 4)
+        let v1: [Float] = [1, 0, 0, 0]
+        let v2: [Float] = [0.99, 0.01, 0, 0]
+        let v3: [Float] = [0, 1, 0, 0]
+        _ = index.insert(id: 1, vector: v1)
+        _ = index.insert(id: 2, vector: v2)
+        _ = index.insert(id: 3, vector: v3)
+        XCTAssertTrue(index.remove(id: 1))
+        XCTAssertFalse(index.remove(id: 1), "double remove reports false")
+        let results = index.query(vector: v1, count: 2)
+        XCTAssertFalse(results.contains { $0.id == 1 }, "tombstoned element must not appear")
+        XCTAssertEqual(results.count, 2, "surviving elements still fill the requested count")
+        XCTAssertEqual(results.first?.id, 2, "nearest surviving neighbor ranks first")
+        XCTAssertGreaterThan(index.tombstoneFraction, 0)
+    }
     func testInsertionOrderRobustnessAndExternalIDs() {
         // Regression: the id parameter was previously ignored — results
         // returned insertion ordinals, making external identity mapping
