@@ -39,6 +39,12 @@ public func cosineSimilarity(_ a: [Float], _ b: [Float]) -> Float {
 /// that query against items assumed irrelevant. Under uniformity the null
 /// concentrates tightly near the band floor, so the z-score of a candidate
 /// is a calibrated measure of how strongly it rises above noise.
+///
+/// SAMPLING GUIDANCE: use at least 20–30 known-irrelevant scores for a
+/// stable standard deviation. The corpus itself minus top candidates is the
+/// cheapest null sample — nearly everything in a real corpus is irrelevant
+/// to any given query, which is exactly the uniformity property. Do not
+/// include the candidates being scored in the null sample.
 public struct NullDistribution: Sendable {
     public let mean: Float
     public let standardDeviation: Float

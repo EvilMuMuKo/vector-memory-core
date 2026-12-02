@@ -20,7 +20,11 @@ public struct Int8Embedding: Equatable, Codable, Sendable {
     }
 
     /// Inner product in integer arithmetic, rescaled to float units.
-    /// For unit-norm inputs this approximates cosine similarity directly.
+    ///
+    /// CONTRACT: this is an inner product, not a cosine. It approximates
+    /// cosine similarity only when both source vectors were L2-normalized
+    /// before quantization. Use `normalized(_:)` if your source does not
+    /// guarantee it.
     public func dot(_ other: Int8Embedding) -> Float {
         var acc: Int32 = 0
         for index in quants.indices {
@@ -28,4 +32,11 @@ public struct Int8Embedding: Equatable, Codable, Sendable {
         }
         return Float(acc) * scale * other.scale
     }
+}
+
+/// L2 normalization — the contract satisfier for cosine geometry.
+public func normalized(_ vector: [Float]) -> [Float] {
+    let norm = sqrt(vector.reduce(0) { $0 + $1 * $1 })
+    guard norm > 1e-9 else { return vector }
+    return vector.map { $0 / norm }
 }

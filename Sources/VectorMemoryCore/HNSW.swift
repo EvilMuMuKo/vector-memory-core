@@ -30,8 +30,8 @@ public struct HNSWIndex: Sendable {
     }
 
     public struct SearchResult: Equatable, Sendable {
-        let id: Int
-        let distance: Float
+        public let id: Int
+        public let distance: Float
     }
 
     private struct Element {
