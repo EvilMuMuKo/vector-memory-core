@@ -31,6 +31,16 @@
 6. z-score NullDistribution lacks guidance on how many null samples needed
 7. cosineSimilarity doc claims auto-vectorization — never verified; measure
 
+## ScaNN abstract digest (1908.10396) — read 2026-12-03
+KEY INSIGHT: minimizing reconstruction error is the WRONG objective for
+inner-product retrieval. Anisotropic loss penalizes the query-parallel
+component of the quantization residual more than the orthogonal component —
+because parallel residual directly corrupts the inner product estimate while
+orthogonal residual mostly doesn't. IMPLICATION FOR OUR LIBRARY: per-vector
+absmax int8 is reconstruction-optimal, not retrieval-optimal; a
+query-aware or at least norm-aware quantization design may beat it. This
+reopens the quantization analysis — must read full paper before revising.
+
 ## Iteration status
 - [ ] benchmark harness in repo (recall + latency + compression vs corpus size)
 - [ ] fix defects 1-7
