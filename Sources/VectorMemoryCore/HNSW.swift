@@ -19,11 +19,11 @@ public struct HNSWIndex: Sendable {
     public struct Parameters: Sendable {
         /// Max connections per element per layer (paper's M). Higher is
         /// denser: better recall, slower queries, more memory.
-        var maxConnections = 16
+        public var maxConnections = 16
         /// Dynamic candidate list size during construction (efConstruction).
-        var constructionCandidateCount = 128
+        public var constructionCandidateCount = 128
         /// Level-generation multiplier: 1/ln(M) per the paper.
-        var levelMultiplier: Double {
+        public var levelMultiplier: Double {
             1.0 / log(Double(maxConnections))
         }
         public static let `default` = Parameters()

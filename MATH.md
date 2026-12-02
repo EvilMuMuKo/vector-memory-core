@@ -156,3 +156,42 @@ comparable recall on billion-scale benchmarks). That trade is correct only
 at scales this library's decision procedure (§7) already routes to dedicated
 infrastructure. For embedded, on-device, embedding-source-agnostic retrieval,
 scalar quantization's deterministic zero-training properties dominate.
+
+## 9. Product quantization — what we consciously did not implement (added 2026-12-03)
+
+Jégou, Douze & Schmid, "Product Quantization for Nearest Neighbor Search"
+(TPAMI 2011), is the reference frame for all codebook quantization: split
+the d-dimensional vector into m subvectors, quantize each independently
+with a k-means codebook of 256 centroids (one byte per subvector), and score
+by asymmetric distance computation — a precomputed query-to-centroid lookup
+table per subspace, so each database vector costs m table lookups rather
+than a d-dimensional multiply. Compression is d/m bytes per vector (e.g. 64
+bytes at m=64 for d=512 float32, matching binary at far better accuracy);
+OPQ (Ge et al., TPAMI 2013) adds a learned rotation that redistributes
+variance across subspaces to minimize reconstruction error, and ScaNN (§8)
+replaces the reconstruction objective with an anisotropic retrieval-aware
+one.
+
+Three properties decide when PQ is the right tool, and all three argue
+against it for this library's target envelope:
+
+1. **Codebooks are trained, not derived.** k-means over a representative
+   corpus couples the index format to the data distribution — retrain when
+   the corpus drifts. Scalar quantization is distribution-free: the format
+   is fully specified by the vector itself, which is what makes this library
+   embedding-source-agnostic in practice rather than in slogan.
+2. **ADC error is structured, not uniform.** Subvector centroids produce
+   piecewise-constant approximations whose error concentrates in high-
+   density regions — exactly where tight-cluster ranking happens. The int8
+   measurements in §5 (0.915–0.93 recall@10 agreement at scale) are the
+   level PQ reaches only with OPQ rotation plus anisotropic training; the
+   marginal compression win (2× over int8 at m=256... in practice parity
+   at m=64) does not pay for the training pipeline at our scales.
+3. **The IVF combination reintroduces the infrastructure we avoid.** PQ at
+   billion scale is really IVFADC — inverted-index partitioning with PQ
+   residual coding — a database architecture, not a library primitive.
+
+PQ is documented here because the decision procedure in §7 routes to it:
+when corpus size exceeds memory for int8 AND retraining is acceptable AND a
+training corpus exists, PQ/OPQ with anisotropic loss is the correct answer —
+in a dedicated vector database, not embedded in an application.
