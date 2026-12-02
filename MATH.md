@@ -100,3 +100,42 @@ Given corpus size n, dimension d, band width B:
 Nothing above depends on how the vectors were produced. Any embedding
 source — neural, hand-crafted, hashed — that places meaning in direction is
 a valid input.
+
+## 8. Scalar versus vector quantization — the ScaNN analysis (added 2026-12-03)
+
+ScaNN (Guo et al., ICML 2020, arXiv 1908.10396) establishes that minimizing
+reconstruction error is the wrong objective for inner-product retrieval:
+the correct loss is **anisotropic** — the query-parallel component of the
+quantization residual corrupts the inner product directly, while the
+orthogonal component mostly does not, so optimal codebooks penalize the
+parallel component more (their η-weighted loss, O(kd + n) lookup-table
+inference).
+
+Careful reading yields two conclusions for this library:
+
+**1. The anisotropic correction is a property of vector (codebook)
+quantization, not scalar quantization.** Scalar quantization error is
+independent per coordinate with zero mean; its projection onto any fixed
+query direction has expectation zero and variance σ²/d — the noise is
+isotropic by construction, so there is no parallel component to over-penalize
+at design time. The anisotropic insight does not overturn the int8 design;
+it explains why codebook methods (PQ/OPQ) need learned rotations and
+loss-aware training to compete at all.
+
+**2. L2 normalization neutralizes ScaNN's norm-aware correction.** ScaNN's
+analysis weights quantization precision by database vector norms because in
+maximum inner product search high-norm items dominate. On the hypersphere
+all norms are one — cosine retrieval is exactly the case where this
+correction vanishes, leaving only the residual-direction effect of §8.1,
+which is zero-mean for scalar quantization. Conclusion: for unit-norm
+cosine retrieval, uniform scalar quantization is not merely convenient but
+structurally appropriate; the remaining design lever is bit width, and the
+feasibility condition of theorem 1 governs it.
+
+The cost paid for vector quantization — a learned codebook, a training
+corpus, rotational optimization (OPQ) — buys compression ratios scalar
+quantization cannot reach (PQ achieves effective 8×-64× over int8 at
+comparable recall on billion-scale benchmarks). That trade is correct only
+at scales this library's decision procedure (§7) already routes to dedicated
+infrastructure. For embedded, on-device, embedding-source-agnostic retrieval,
+scalar quantization's deterministic zero-training properties dominate.
