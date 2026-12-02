@@ -195,3 +195,36 @@ PQ is documented here because the decision procedure in §7 routes to it:
 when corpus size exceeds memory for int8 AND retraining is acceptable AND a
 training corpus exists, PQ/OPQ with anisotropic loss is the correct answer —
 in a dedicated vector database, not embedded in an application.
+
+## 10. Stability declaration (2026-12-03)
+
+After three validation rounds the library declares stability for the
+following envelope, with every claim backed by the in-repo Benchmark
+executable or regression tests:
+
+**Verified properties**
+- Exactness: brute-force cosine is the reference implementation; all
+  approximate structures are validated against it (never assumed correct)
+- HNSW recall@10: 1.000 @ 1k, 0.980 @ 10k, 0.930 @ 100k corpus, tight-cluster
+  d=512 regime; insertion-order independent (0.973 clustered vs 1.0 shuffled)
+- HNSW scaling: query latency grows 238→365µs across 100× corpus growth —
+  the logarithmic claim, empirically verified
+- int8 recall@10 agreement with exact cosine: 0.915–0.93 across scales
+- ef plateau: recall saturates regardless of search width beyond ef≈365 at
+  100k — consumers must not expect recall fixes from ef tuning
+- deletion: tombstone semantics, O(1), no result underfill, rebuild guidance
+  at 50% tombstone fraction
+
+**Known limitations, consciously accepted**
+- Build cost at 100k is 60–170s depending on M — acceptable for incremental
+  insertion (≈1ms/item) but batch construction of very large corpora should
+  be budgeted; this is the price of exact-distance construction in scalar
+  Swift and can be SIMD-accelerated later without API change
+- recall@10 ≈ 0.93 is the practical ceiling in the tight-cluster high-dim
+  regime regardless of ef/M (measured non-monotonic within build variance)
+  — applications needing exactness must re-rank or use brute force
+- int8 scan is scalar Swift; platform SIMD shims are a drop-in acceleration
+  that does not change any semantic property
+
+**Out of scope by design**: vector (codebook) quantization (§9), GPU
+execution, distributed indexes, learned index structures.

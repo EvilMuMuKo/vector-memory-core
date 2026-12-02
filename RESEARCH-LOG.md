@@ -68,6 +68,6 @@ reopens the quantization analysis — must read full paper before revising.
       for the billion-scale regime in dedicated infrastructure
 - [x] tombstone deletion: O(1) remove, no underfill, rebuild guidance at
       50% tombstones — the consumer-critical feature (clipboard deletion)
-- [ ] ROUND 3 candidates: larger query samples for tighter recall estimates,
-      build-cost optimization (61-170s at 100k), SIMD int8
-- [ ] stability gate → then consumer update
+## STABILITY DECLARED (2026-12-03) — MATH.md §10
+All verified properties regression-tested or benchmark-reproducible.
+Consumer integration (Catro) cleared to proceed.
