@@ -32,7 +32,14 @@ func makeCorpus(dim: Int, clusters: Int, perCluster: Int, seed: UInt64)
     var clusterOf: [Int] = []
     for c in 0..<clusters {
         for _ in 0..<perCluster {
-            var v = zip(centers[c], gaussianVector(&rng, dim: dim)).map { $0.0 + 0.35 * $0.1 }
+            // Tight-cluster generation: noise must be unit-normalized BEFORE
+            // scaling — raw per-coordinate noise has magnitude ~sqrt(d/3)
+            // which swamps the unit center entirely (measured 4.5x), turning
+            // "clusters" into uniform noise and invalidating recall numbers.
+            // This data-generation defect was caught by the ef-scaling probe:
+            // recall collapse tracked noise dominance, not graph connectivity.
+            let noise = normalized(gaussianVector(&rng, dim: dim))
+            var v = zip(centers[c], noise).map { $0.0 + 0.25 * $0.1 }
             v = normalized(v)
             vectors.append(v)
             clusterOf.append(c)
@@ -66,7 +73,7 @@ for (clusters, perCluster) in [(20, 50), (100, 100), (200, 500)] {
     let bruteMs = Date().timeIntervalSince(t0) * 1000 / Double(queries.count)
 
     var index = HNSWIndex(dimensions: dim)
-    for v in corpus { _ = index.insert(vector: v) }
+    for (i, v) in corpus.enumerated() { _ = index.insert(id: i, vector: v) }
     t0 = Date()
     var hits = 0
     var total = 0

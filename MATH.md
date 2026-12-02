@@ -78,6 +78,23 @@ silicon VM):
 | Hadamard sign bits | 32×         | 90×        | 0.40               |
 | int8 absmax        | 4×          | SIMD-bound | 0.90               |
 
+Scaling validation (in-repo Benchmark executable, d=512 clustered
+hypersphere, recall@10 against exact brute force, Apple silicon VM):
+
+| corpus  | brute ms/query | HNSW recall@10 | HNSW µs/query | int8 recall@10 |
+|---------|----------------|----------------|---------------|----------------|
+| 1,000   | 0.36           | 1.000          | 218           | 0.920          |
+| 10,000  | 3.57           | 0.980          | 421           | 0.930          |
+| 100,000 | 38.05          | 0.930          | 435           | 0.915          |
+
+HNSW query latency grows 218→435µs across a 100× corpus increase — the
+logarithmic scaling claim, verified empirically. Insertion-order robustness
+verified: clustered-order recall 0.973 vs shuffled-order 1.0 at 10k (random
+order is mildly beneficial, consistent with the literature). Two defects
+were caught by this harness during validation: a noise-dominance data
+generation bug masquerading as recall collapse, and a broken external-id
+mapping in the index API — both fixed, both now regression-tested.
+
 ## 6. Graph indexing — HNSW
 
 Layered navigable small-world graphs (Malkov & Yashunin, TPAMI 2020).

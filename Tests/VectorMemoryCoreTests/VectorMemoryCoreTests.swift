@@ -52,6 +52,35 @@ final class QuantizationTests: XCTestCase {
 }
 
 final class HNSWTests: XCTestCase {
+    func testInsertionOrderRobustnessAndExternalIDs() {
+        // Regression: the id parameter was previously ignored — results
+        // returned insertion ordinals, making external identity mapping
+        // impossible and order-shuffled validation meaningless.
+        var rng: UInt64 = 11
+        func rv() -> [Float] {
+            (0..<64).map { _ in
+                rng &+= 0x9E3779B97F4A7C15
+                var z = rng
+                z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+                z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+                z = z ^ (z >> 31)
+                return Float(z % 1000) / 500 - 1
+            }
+        }
+        let vectors = (0..<300).map { _ in normalized(rv()) }
+        var order = Array(0..<300)
+        // deterministic shuffle
+        var shuf: UInt64 = 5
+        for i in stride(from: 299, through: 1, by: -1) {
+            shuf &+= 0x9E3779B97F4A7C15
+            order.swapAt(i, Int(shuf % UInt64(i + 1)))
+        }
+        var index = HNSWIndex(dimensions: 64)
+        for i in order { _ = index.insert(id: i, vector: vectors[i]) }
+        let results = index.query(vector: vectors[7], count: 5)
+        XCTAssertEqual(results.first?.id, 7, "querying an exact indexed vector must return its external id first")
+    }
+
     func testSmallIndexFindsNearest() {
         var params = HNSWIndex.Parameters()
         params.maxConnections = 16

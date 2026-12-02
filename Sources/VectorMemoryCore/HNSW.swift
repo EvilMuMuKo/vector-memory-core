@@ -35,6 +35,10 @@ public struct HNSWIndex: Sendable {
     }
 
     private struct Element {
+        /// Caller-supplied identity. Returned in search results so consumers
+        /// can map hits back to their own records; defaults to the insertion
+        /// ordinal when not supplied.
+        let externalID: Int
         let vector: [Float]
         let maxLayer: Int
         /// Per-layer adjacency; index 0 is the base layer.
@@ -93,6 +97,7 @@ public struct HNSWIndex: Sendable {
         let level = drawLevel()
         let vector = Self.normalized(vector)
         var element = Element(
+            externalID: id ?? elementID,
             vector: vector,
             maxLayer: level,
             neighbors: Array(
@@ -105,7 +110,7 @@ public struct HNSWIndex: Sendable {
         guard let entry = entryPoint else {
             entryPoint = elementID
             maximumLevel = level
-            return elementID
+            return element.externalID
         }
 
         var nearest = entry
@@ -168,7 +173,7 @@ public struct HNSWIndex: Sendable {
             maximumLevel = level
             entryPoint = elementID
         }
-        return elementID
+        return element.externalID
     }
 
     /// Algorithm 2: greedy layer walk. Returns the single closest element.
@@ -316,7 +321,7 @@ public struct HNSWIndex: Sendable {
             layer: 0
         )
         return found.prefix(count).map {
-            SearchResult(id: $0.0, distance: $0.1)
+            SearchResult(id: elements[$0.0].externalID, distance: $0.1)
         }
     }
 }

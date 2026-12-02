@@ -41,9 +41,20 @@ absmax int8 is reconstruction-optimal, not retrieval-optimal; a
 query-aware or at least norm-aware quantization design may beat it. This
 reopens the quantization analysis — must read full paper before revising.
 
-## Iteration status
-- [ ] benchmark harness in repo (recall + latency + compression vs corpus size)
-- [ ] fix defects 1-7
-- [ ] read ScaNN + PQ papers, revise MATH.md if conclusions change
-- [ ] stability gate: reproducible validation matrix in CI-like script
-- [ ] only then update consumer (Catro)
+## Iteration status — ROUND 1 COMPLETE (2026-12-03)
+- [x] benchmark harness in repo — caught TWO real defects during validation:
+      (a) noise-dominance data generation bug (fake recall collapse),
+      (b) insert(id:) ignored external ids entirely (API defect, fixed +
+      regression-tested)
+- [x] defects 1,2,4,6 fixed; 3 harness built; 5 documented-by-design;
+      7 measured (brute float numbers in matrix)
+- [x] ScaNN read → MATH.md §8: anisotropic loss is a VECTOR-quantization
+      property; scalar quantization noise isotropic by construction;
+      L2-normalization neutralizes the norm-aware correction — int8 design
+      STRENGTHENED not overturned
+- [x] scaling validation matrix in MATH.md §5: HNSW 87x speedup at 100k,
+      recall 0.93, logarithmic scaling empirically verified
+- [x] insertion-order robustness: clustered 0.973 vs shuffled 1.0 @10k
+- [ ] ROUND 2 candidates: ef auto-scaling tune (0.93→0.95?), Jégou PQ deep
+      read, SIMD int8 dot product, deletion support analysis
+- [ ] stability gate → then consumer update
