@@ -198,6 +198,48 @@ final class ProductQuantizationTests: XCTestCase {
         )
     }
 
+    func testPackedSixBitScannerMatchesExplicitCodes() {
+        var centroids: [Float] = []
+        for centroid in 0..<64 {
+            centroids.append(Float(centroid) / 63 * 2 - 1)
+            centroids.append(Float((centroid * 17) % 64) / 63 * 2 - 1)
+        }
+        let quantizer = ProductQuantizer(
+            dimension: 2,
+            subvectorCount: 1,
+            centroidCount: 64,
+            centroids: centroids
+        )
+        let patches = (0..<196).map { index in
+            [sin(Float(index) * 0.37), cos(Float(index) * 0.19)]
+        }
+        let memory = ProductQuantizedPatchMemory(
+            quantizer: quantizer,
+            patchEmbeddings: patches
+        )
+        XCTAssertEqual(memory.bitsPerCode, 6)
+        XCTAssertEqual(memory.codes.count, 147)
+
+        let query: [Float] = [0.31, -0.77]
+        let table = quantizer.queryTable(query)
+        let scannerEvidence = ProductQuantizedPatchScanner(memory: memory).evidence(
+            queryTable: table,
+            quantizer: quantizer
+        )
+        let explicit = patches.map { patch in
+            quantizer.asymmetricInnerProduct(
+                queryTable: table,
+                code: quantizer.encode(patch)
+            )
+        }.sorted(by: >)
+        XCTAssertEqual(scannerEvidence.maximum, explicit[0], accuracy: 1e-6)
+        XCTAssertEqual(
+            scannerEvidence.topKMean,
+            explicit.prefix(5).reduce(0, +) / 5,
+            accuracy: 1e-6
+        )
+    }
+
     func testDensePQEvidenceRanksMatchingPatchFirst() {
         let a = normalized([1, 0.1, 0, 0])
         let b = normalized([0, 1, 0.1, 0])

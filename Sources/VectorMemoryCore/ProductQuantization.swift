@@ -315,30 +315,34 @@ public struct ProductQuantizedPatchMemory: Equatable, Codable, Sendable {
 public struct ProductQuantizedPatchScanner: Sendable {
     public let patchCount: Int
     public let subvectorCount: Int
-    public let codes: [UInt8]
+    public let bitsPerCode: Int
+    public let packedCodes: [UInt8]
 
     public init(memory: ProductQuantizedPatchMemory) {
         patchCount = memory.patchCount
         subvectorCount = memory.subvectorCount
-        let packed = [UInt8](memory.codes)
-        if memory.bitsPerCode == 8 {
-            codes = packed
-        } else {
-            var unpacked = [UInt8](repeating: 0, count: patchCount * subvectorCount)
-            let mask = UInt8((1 << memory.bitsPerCode) - 1)
-            for index in unpacked.indices {
-                let bitIndex = index * memory.bitsPerCode
-                var value: UInt8 = 0
-                for bit in 0..<memory.bitsPerCode {
-                    let sourceBit = bitIndex + bit
-                    if (packed[sourceBit / 8] & (UInt8(1) << UInt8(sourceBit % 8))) != 0 {
-                        value |= UInt8(1) << UInt8(bit)
-                    }
-                }
-                unpacked[index] = value & mask
-            }
-            codes = unpacked
+        bitsPerCode = memory.bitsPerCode
+        packedCodes = [UInt8](memory.codes)
+    }
+
+    /// Zero-copy logical centroid lookup. Codes within a patch use the same
+    /// little-endian bit order as the archiver. For the production m=256
+    /// layouts every patch starts on a byte boundary, but this routine does
+    /// not depend on that alignment.
+    @inline(__always)
+    private func code(patch: Int, subvector: Int) -> Int {
+        if bitsPerCode == 8 {
+            return Int(packedCodes[patch * subvectorCount + subvector])
         }
+        let bitIndex = (patch * subvectorCount + subvector) * bitsPerCode
+        let byteIndex = bitIndex / 8
+        let bitOffset = bitIndex % 8
+        var value = Int(packedCodes[byteIndex] >> UInt8(bitOffset))
+        let consumed = 8 - bitOffset
+        if consumed < bitsPerCode {
+            value |= Int(packedCodes[byteIndex + 1]) << consumed
+        }
+        return value & ((1 << bitsPerCode) - 1)
     }
 
     public func evidence(
@@ -347,26 +351,45 @@ public struct ProductQuantizedPatchScanner: Sendable {
         topK k: Int = 5
     ) -> DensePatchEvidence {
         precondition(quantizer.subvectorCount == subvectorCount)
-        var scores = [Float](repeating: 0, count: patchCount)
-        for patch in 0..<patchCount {
-            let base = patch * subvectorCount
-            var sum: Float = 0
-            for subvector in 0..<subvectorCount {
-                sum += table[subvector * quantizer.centroidCount + Int(codes[base + subvector])]
-            }
-            scores[patch] = sum
-        }
-        guard !scores.isEmpty else {
+        guard patchCount > 0 else {
             return DensePatchEvidence(maximum: 0, topKMean: 0, mean: 0, standardDeviation: 0)
         }
-        let count = max(1, min(k, scores.count))
-        let sorted = scores.sorted(by: >)
-        let topMean = sorted.prefix(count).reduce(0, +) / Float(count)
-        let mean = scores.reduce(0, +) / Float(scores.count)
-        let variance = scores.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Float(scores.count)
+
+        // One-pass sufficient statistics plus a small sorted reservoir for
+        // top-k. Avoiding a 196-entry score array matters because this scan
+        // runs once per visual record for every semantic query.
+        let count = max(1, min(k, patchCount))
+        var top = [Float]()
+        top.reserveCapacity(count)
+        var sum: Float = 0
+        var sumSquares: Float = 0
+
+        for patch in 0..<patchCount {
+            var score: Float = 0
+            for subvector in 0..<subvectorCount {
+                score += table[subvector * quantizer.centroidCount + code(patch: patch, subvector: subvector)]
+            }
+            sum += score
+            sumSquares += score * score
+
+            if top.count < count {
+                let insertion = top.firstIndex { score > $0 } ?? top.count
+                top.insert(score, at: insertion)
+            } else if score > top[count - 1] {
+                var insertion = count - 1
+                while insertion > 0 && score > top[insertion - 1] {
+                    insertion -= 1
+                }
+                top.insert(score, at: insertion)
+                top.removeLast()
+            }
+        }
+
+        let mean = sum / Float(patchCount)
+        let variance = max(0, sumSquares / Float(patchCount) - mean * mean)
         return DensePatchEvidence(
-            maximum: sorted[0],
-            topKMean: topMean,
+            maximum: top[0],
+            topKMean: top.reduce(0, +) / Float(top.count),
             mean: mean,
             standardDeviation: sqrt(variance)
         )

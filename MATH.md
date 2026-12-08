@@ -275,6 +275,15 @@ not confidence. Product integration therefore uses dense evidence only as a
 conservative residual/arbiter together with the exact or int8 global score
 and the query-specific corpus null distribution.
 
+Release-mode measurement on the cloud-Mac lane (2026-12-08) gives 69.7 µs
+per 14×14 record for direct bit-packed m=256/k64 scanning after one query
+lookup table has been built. Dense scanning is therefore a re-ranking
+operation over globally plausible candidates, not a full-corpus replacement
+for global retrieval: scanning every record costs about 70 ms at 1,000
+images, while re-ranking the top 50 costs about 3.5 ms. This operational
+boundary follows the same arbitration theory as the scoring boundary and is
+a product constraint, not an optional optimization detail.
+
 This module does not claim that dense patches solve compositional
 understanding. It supplies the missing mathematical substrate — compact
 multi-vector storage, asymmetric scoring, distributional evidence, and
