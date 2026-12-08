@@ -53,6 +53,11 @@ public struct DensePatchEvidence: Equatable, Codable, Sendable {
     public var topKMean: Float
     public var mean: Float
     public var standardDeviation: Float
+    /// RMS spatial spread of the top-k patch positions in row-major patch-grid
+    /// coordinates. Lower values mean the strongest local evidence is spatially
+    /// coherent; high values usually indicate diffuse background or text noise.
+    /// This is a topology/compactness diagnostic, not a semantic confidence.
+    public var topKSpatialSpread: Float
 
     /// Within-field z-score of the top-k aggregate. This measures spatial
     /// concentration, not semantic confidence. It is useful as a diagnostic
@@ -141,18 +146,23 @@ public struct DensePatchScanner: Sendable {
     public func evidence(query: BinaryEmbedding, topK k: Int = 5) -> DensePatchEvidence {
         let scores = similarities(query: query)
         guard !scores.isEmpty else {
-            return DensePatchEvidence(maximum: 0, topKMean: 0, mean: 0, standardDeviation: 0)
+            return DensePatchEvidence(maximum: 0, topKMean: 0, mean: 0, standardDeviation: 0, topKSpatialSpread: 0)
         }
         let count = max(1, min(k, scores.count))
-        let sorted = scores.sorted(by: >)
-        let topMean = sorted.prefix(count).reduce(0, +) / Float(count)
+        let ranked = scores.enumerated().sorted { $0.element > $1.element }
+        let top = ranked.prefix(count)
+        let topMean = top.reduce(Float(0)) { $0 + $1.element } / Float(count)
         let mean = scores.reduce(0, +) / Float(scores.count)
         let variance = scores.reduce(0) { $0 + ($1 - mean) * ($1 - mean) } / Float(scores.count)
         return DensePatchEvidence(
-            maximum: sorted[0],
+            maximum: ranked[0].element,
             topKMean: topMean,
             mean: mean,
-            standardDeviation: sqrt(variance)
+            standardDeviation: sqrt(variance),
+            topKSpatialSpread: densePatchSpatialSpread(
+                patchIndices: top.map(\.offset),
+                patchCount: scores.count
+            )
         )
     }
 }
@@ -182,4 +192,31 @@ public struct ResidualDenseFusion: Equatable, Codable, Sendable {
         let residual = max(0, densePatchTopKMean - binaryGlobalScore)
         return exactGlobalScore + residual * weight
     }
+}
+
+/// RMS spread of row-major patch indices around their centroid. Square grids
+/// use their exact side length; non-square fields fall back to a near-square
+/// row width, which still preserves the local-vs-diffuse distinction needed
+/// for secondary ranking evidence.
+func densePatchSpatialSpread(patchIndices: [Int], patchCount: Int) -> Float {
+    guard patchIndices.count > 1, patchCount > 0 else { return 0 }
+    let exactSide = Int(sqrt(Double(patchCount)))
+    let width = exactSide * exactSide == patchCount
+        ? exactSide
+        : Int(ceil(sqrt(Double(patchCount))))
+    var meanX: Float = 0
+    var meanY: Float = 0
+    for index in patchIndices {
+        meanX += Float(index % width)
+        meanY += Float(index / width)
+    }
+    meanX /= Float(patchIndices.count)
+    meanY /= Float(patchIndices.count)
+    var squared: Float = 0
+    for index in patchIndices {
+        let dx = Float(index % width) - meanX
+        let dy = Float(index / width) - meanY
+        squared += dx * dx + dy * dy
+    }
+    return sqrt(squared / Float(patchIndices.count))
 }

@@ -240,6 +240,24 @@ final class ProductQuantizationTests: XCTestCase {
         )
     }
 
+    func testDensePQEvidenceReportsTopKSpatialSpread() {
+        let quantizer = ProductQuantizer(
+            dimension: 2,
+            subvectorCount: 1,
+            centroidCount: 2,
+            centroids: [1, 0, -1, 0]
+        )
+        var patches = [[Float]](repeating: [-1, 0], count: 9)
+        patches[4] = [1, 0]
+        patches[5] = [1, 0]
+        let memory = ProductQuantizedPatchMemory(
+            quantizer: quantizer,
+            patchEmbeddings: patches
+        )
+        let evidence = memory.evidence(query: [1, 0], quantizer: quantizer, topK: 2)
+        XCTAssertEqual(evidence.topKSpatialSpread, 0.5, accuracy: 1e-6)
+    }
+
     func testDensePQEvidenceRanksMatchingPatchFirst() {
         let a = normalized([1, 0.1, 0, 0])
         let b = normalized([0, 1, 0.1, 0])
@@ -258,6 +276,7 @@ final class ProductQuantizationTests: XCTestCase {
         )
         let evidence = memory.evidence(query: a, quantizer: quantizer, topK: 1)
         XCTAssertGreaterThan(evidence.maximum, 0.8)
+        XCTAssertEqual(evidence.topKSpatialSpread, 0, accuracy: 1e-6)
         XCTAssertEqual(memory.codes.count, 1, "two centroids need one bit per code; six codes pack into one byte")
     }
 }

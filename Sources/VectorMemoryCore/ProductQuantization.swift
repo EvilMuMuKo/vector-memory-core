@@ -352,7 +352,7 @@ public struct ProductQuantizedPatchScanner: Sendable {
     ) -> DensePatchEvidence {
         precondition(quantizer.subvectorCount == subvectorCount)
         guard patchCount > 0 else {
-            return DensePatchEvidence(maximum: 0, topKMean: 0, mean: 0, standardDeviation: 0)
+            return DensePatchEvidence(maximum: 0, topKMean: 0, mean: 0, standardDeviation: 0, topKSpatialSpread: 0)
         }
 
         // One-pass sufficient statistics plus a small sorted reservoir for
@@ -360,7 +360,9 @@ public struct ProductQuantizedPatchScanner: Sendable {
         // runs once per visual record for every semantic query.
         let count = max(1, min(k, patchCount))
         var top = [Float]()
+        var topPatches = [Int]()
         top.reserveCapacity(count)
+        topPatches.reserveCapacity(count)
         var sum: Float = 0
         var sumSquares: Float = 0
 
@@ -375,13 +377,16 @@ public struct ProductQuantizedPatchScanner: Sendable {
             if top.count < count {
                 let insertion = top.firstIndex { score > $0 } ?? top.count
                 top.insert(score, at: insertion)
+                topPatches.insert(patch, at: insertion)
             } else if score > top[count - 1] {
                 var insertion = count - 1
                 while insertion > 0 && score > top[insertion - 1] {
                     insertion -= 1
                 }
                 top.insert(score, at: insertion)
+                topPatches.insert(patch, at: insertion)
                 top.removeLast()
+                topPatches.removeLast()
             }
         }
 
@@ -391,7 +396,11 @@ public struct ProductQuantizedPatchScanner: Sendable {
             maximum: top[0],
             topKMean: top.reduce(0, +) / Float(top.count),
             mean: mean,
-            standardDeviation: sqrt(variance)
+            standardDeviation: sqrt(variance),
+            topKSpatialSpread: densePatchSpatialSpread(
+                patchIndices: topPatches,
+                patchCount: patchCount
+            )
         )
     }
 }

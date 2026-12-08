@@ -290,6 +290,19 @@ multi-vector storage, asymmetric scoring, distributional evidence, and
 residual fusion — so a fine-grained model can be evaluated honestly instead
 of being approximated by pooling hacks.
 
+### Spatial compactness (v1.2.0)
+
+Dense evidence also reports the RMS spread of the top-k patch positions in
+row-major patch-grid coordinates. This is not another similarity score: two
+records can have the same top-k cosine mean while one concentrates evidence
+on a coherent object and the other spreads it across unrelated text/background
+patches. FG-CLIP lane evidence on 2026-12-08 made the distinction concrete:
+the correct speaker photograph had top-5 spread about 2–3 grid units, while
+text-strip and UI false positives were commonly diffuse at 5–7 units. Spread
+must remain secondary arbitration evidence because large or elongated objects
+can legitimately activate a wide support region.
+
+
 ## 11. Stability declaration (2026-12-03)
 
 After three validation rounds the library declares stability for the
@@ -320,5 +333,8 @@ executable or regression tests:
 - int8 scan is scalar Swift; platform SIMD shims are a drop-in acceleration
   that does not change any semantic property
 
-**Out of scope by design**: vector (codebook) quantization (§9), GPU
-execution, distributed indexes, learned index structures.
+**Out of scope by design**: binary-only multi-vector retrieval, GPU
+execution, distributed indexes, learned index structures. Product quantization
+is in scope only for dense patch memory where the multiplication of vector
+count makes a trained codebook empirically necessary (§10); it is not the
+default representation for single global embeddings.
