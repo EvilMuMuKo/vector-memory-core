@@ -345,6 +345,31 @@ public struct ProductQuantizedPatchScanner: Sendable {
         return value & ((1 << bitsPerCode) - 1)
     }
 
+    /// FILIP/ColBERT-style token-wise late interaction: every query token
+    /// keeps only its best patch, then token maxima are averaged. The image
+    /// side remains compressed and is scanned once; no token evidence is
+    /// collapsed into a single query point before local comparison.
+    public func tokenLateInteractionMean(
+        queryTables tables: [[Float]],
+        quantizer: ProductQuantizer
+    ) -> Float {
+        precondition(quantizer.subvectorCount == subvectorCount)
+        precondition(!tables.isEmpty)
+        precondition(tables.allSatisfy { $0.count == quantizer.subvectorCount * quantizer.centroidCount })
+        guard patchCount > 0 else { return 0 }
+        var best = [Float](repeating: -.greatestFiniteMagnitude, count: tables.count)
+        for patch in 0..<patchCount {
+            for (tokenIndex, table) in tables.enumerated() {
+                var score: Float = 0
+                for subvector in 0..<subvectorCount {
+                    score += table[subvector * quantizer.centroidCount + code(patch: patch, subvector: subvector)]
+                }
+                best[tokenIndex] = max(best[tokenIndex], score)
+            }
+        }
+        return best.reduce(0, +) / Float(best.count)
+    }
+
     public func evidence(
         queryTable table: [Float],
         quantizer: ProductQuantizer,

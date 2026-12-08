@@ -240,6 +240,37 @@ final class ProductQuantizationTests: XCTestCase {
         )
     }
 
+    func testTokenLateInteractionKeepsIndependentTokenMaxima() {
+        let quantizer = ProductQuantizer(
+            dimension: 2,
+            subvectorCount: 1,
+            centroidCount: 2,
+            centroids: [1, 0, 0, 1]
+        )
+        let memory = ProductQuantizedPatchMemory(
+            quantizer: quantizer,
+            patchEmbeddings: [[1, 0], [0, 1]]
+        )
+        let redTable = quantizer.queryTable([1, 0])
+        let arrowTable = quantizer.queryTable([0, 1])
+        XCTAssertEqual(
+            ProductQuantizedPatchScanner(memory: memory).tokenLateInteractionMean(
+                queryTables: [redTable, arrowTable],
+                quantizer: quantizer
+            ),
+            1,
+            accuracy: 1e-6
+        )
+        XCTAssertEqual(
+            ProductQuantizedPatchScanner(memory: memory).tokenLateInteractionMean(
+                queryTables: [redTable, redTable],
+                quantizer: quantizer
+            ),
+            1,
+            accuracy: 1e-6
+        )
+    }
+
     func testDensePQEvidenceReportsTopKSpatialSpread() {
         let quantizer = ProductQuantizer(
             dimension: 2,
