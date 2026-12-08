@@ -29,6 +29,9 @@ the library is their executable form.
   of why it cannot rank inside compressed bands
 - **HNSW** — paper-correct hierarchical navigable small-world index with the
   algorithm-4 connectivity-preserving backfill
+- **DenseMultiVectorMemory** — bit-packed dense patch memory, integer-only
+  late-interaction scanning, and conservative residual fusion for
+  fine-grained object/attribute evidence
 
 ## Usage
 
@@ -50,6 +53,17 @@ let surprise = null.zScore(candidateScore)
 var index = HNSWIndex()
 _ = index.insert(vector: embedding)
 let nearest = index.search(query: query, count: 10)
+
+// Dense multi-vector local evidence (model-produced patch vectors in,
+// compressed mathematical memory out)
+let dense = DensePatchMemory(quantizing: patchEmbeddings)
+let scanner = DensePatchScanner(memory: dense)
+let local = scanner.evidence(query: BinaryEmbedding(quantizing: query))
+let fused = ResidualDenseFusion().fusedScore(
+    exactGlobalScore: exactScore,
+    binaryGlobalScore: binaryGlobalScore,
+    densePatchTopKMean: local.topKMean
+)
 ```
 
 Pure Swift, no dependencies, Swift 5.9+.

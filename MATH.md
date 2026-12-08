@@ -203,7 +203,79 @@ when corpus size exceeds memory for int8 AND retraining is acceptable AND a
 training corpus exists, PQ/OPQ with anisotropic loss is the correct answer —
 in a dedicated vector database, not embedded in an application.
 
-## 10. Stability declaration (2026-12-03)
+## 10. Dense multi-vector memory — late interaction under compression (added 2026-12-08)
+
+Single-vector contrastive embeddings collapse an image into one point on the
+hypersphere. That representation is efficient but structurally lossy for
+object-local and compositional queries: “red arrow”, “black speaker”, and
+other attribute-object bindings depend on where evidence occurs, not merely
+on whether all concepts occur somewhere in the global mixture. FILIP
+(arXiv 2111.07783) formalized token-wise late interaction; SPARC
+(arXiv 2401.09865) learned sparse token-region alignment; FG-CLIP
+(arXiv 2505.05071) showed that region captions and attribute-level hard
+negatives materially improve fine-grained alignment. The common mathematical
+object is a field of local vectors rather than one global vector.
+
+This library therefore treats dense visual memory as a first-class
+multi-vector retrieval problem, independent of the model that produced the
+vectors. For a record with patch vectors p₁…pₘ and query vector q, the core
+local evidence is the mean of the top-k patch similarities:
+
+    E(q, P) = mean_{j in TopK} cos(q, p_j)
+
+Top-k is a bias-variance compromise: max is dominated by estimator noise and
+unrelated clutter; averaging all patches dilutes a small object back toward
+the global representation. k=5 over a 14×14 CLIP patch grid is small enough
+to preserve locality and large enough to average one-bit estimator noise.
+
+### Compression boundary
+
+Dense fields are memory-bound before they are compute-bound. A 14×14 field
+of 512-dimensional float32 patches costs 401,408 bytes per image; the same
+field stored as Hadamard-rotated sign bits costs 12,544 bytes, a 32×
+reduction. This makes local dense evidence viable in an application archive
+without a vector database. The trade is explicit: binary signatures are an
+approximate candidate/evidence estimator, not exact cosine. They must not
+replace the int8/float global score. The correct fusion is residual:
+
+    score = exact_global + w · max(0, binary_local_topk − binary_global)
+
+Both sides of the subtraction use the same binary estimator family, so the
+comparison is apples-to-apples; the exact global score remains the base
+ranking because its estimator noise is lower. Local evidence may add
+surprise but cannot overturn the global representation by fiat.
+
+### Pre-integration empirical boundary
+
+A 13-image FG-CLIP-v1 probe (quantized CoreML image/text encoders, real Catro
+screenshots plus controlled arrow/object negatives) produced the boundary
+conditions for this design:
+
+- exact dense top-5 patch evidence ranked the speaker photo first for both
+  `speaker` and `black speaker`, even where global/crop fusion put a black
+  remote control ahead;
+- isolated red/blue/black arrows were strongly separable, but complex editor
+  screenshots still attracted local evidence for unrelated queries;
+- binary Hadamard-compressed dense evidence preserved the broad locality
+  signal well enough for residual fusion, while also shifting some close
+  hard negatives — hence the fusion must be conservative and benchmark-gated;
+- within-image top-k z-scores were not reliable ranking scores: cluttered
+  editor images produced high z-scores even for absent concepts. They are
+  diagnostics, not confidence.
+
+Norm-based patch pruning is promising but not yet sufficient: retaining the
+64 highest-norm of 196 unnormalized FG-CLIP patches preserved much of the
+red-arrow signal, while small-object behavior changed across queries. The
+initial core therefore stores the full field and treats pruning as a later
+measured compression optimization, not an assumption.
+
+This module does not claim that dense patches solve compositional
+understanding. It supplies the missing mathematical substrate — compact
+multi-vector storage, integer-only scan, distributional evidence, and
+residual fusion — so a fine-grained model can be evaluated honestly instead
+of being approximated by pooling hacks.
+
+## 11. Stability declaration (2026-12-03)
 
 After three validation rounds the library declares stability for the
 following envelope, with every claim backed by the in-repo Benchmark

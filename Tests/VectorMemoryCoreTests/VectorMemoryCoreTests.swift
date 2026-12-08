@@ -119,3 +119,50 @@ final class HNSWTests: XCTestCase {
         XCTAssertFalse(results.isEmpty)
     }
 }
+
+final class DenseMultiVectorMemoryTests: XCTestCase {
+    private func testVector(seed: UInt64, dimension: Int = 512) -> [Float] {
+        var state = seed
+        let raw = (0..<dimension).map { _ -> Float in
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            z = z ^ (z >> 31)
+            return Float(z % 2000) / 1000 - 1
+        }
+        return normalized(raw)
+    }
+
+    func testPackedBinaryRoundTripsExactly() {
+        let embedding = BinaryEmbedding(quantizing: testVector(seed: 9))
+        let packed = PackedBinaryEmbedding(packing: embedding)
+        XCTAssertEqual(packed.bytes.count, 64)
+        XCTAssertEqual(packed.unpacked(), embedding)
+    }
+
+    func testDenseEvidencePrefersMatchingLocalPatch() {
+        let query = testVector(seed: 1)
+        var background = (0..<195).map { testVector(seed: UInt64(100 + $0)) }
+        background.insert(query, at: 87)
+        let memory = DensePatchMemory(quantizing: background)
+        let evidence = memory.evidence(query: BinaryEmbedding(quantizing: query), topK: 5)
+        XCTAssertGreaterThan(evidence.maximum, 0.95)
+        XCTAssertGreaterThan(evidence.topKMean, evidence.mean)
+        XCTAssertGreaterThan(evidence.topKZScore, 1)
+    }
+
+    func testResidualFusionOnlyAddsPositiveLocalEvidence() {
+        let fusion = ResidualDenseFusion(weight: 0.5)
+        XCTAssertEqual(
+            fusion.fusedScore(exactGlobalScore: 0.20, binaryGlobalScore: 0.18, densePatchTopKMean: 0.30),
+            0.26,
+            accuracy: 1e-6
+        )
+        XCTAssertEqual(
+            fusion.fusedScore(exactGlobalScore: 0.20, binaryGlobalScore: 0.31, densePatchTopKMean: 0.30),
+            0.20,
+            accuracy: 1e-6
+        )
+    }
+}
