@@ -166,3 +166,56 @@ final class DenseMultiVectorMemoryTests: XCTestCase {
         )
     }
 }
+
+final class ProductQuantizationTests: XCTestCase {
+    func testEncoderFindsNearestSubvectorCentroid() {
+        let quantizer = ProductQuantizer(
+            dimension: 4,
+            subvectorCount: 2,
+            centroidCount: 2,
+            centroids: [
+                1, 0, 0, 1, // subvector 0: centroid 0=[1,0], centroid 1=[0,1]
+                0, 1, 1, 0, // subvector 1: centroid 0=[0,1], centroid 1=[1,0]
+            ]
+        )
+        let code = quantizer.encode([0.9, 0.1, 0.2, 0.8])
+        XCTAssertEqual(code.codes, [0, 0])
+    }
+
+    func testAsymmetricInnerProductUsesExactQueryCentroidTables() {
+        let quantizer = ProductQuantizer(
+            dimension: 4,
+            subvectorCount: 2,
+            centroidCount: 2,
+            centroids: [1, 0, 0, 1, 0, 1, 1, 0]
+        )
+        let code = ProductQuantizedEmbedding(codes: [0, 0])
+        let table = quantizer.queryTable([1, 0, 0, 1])
+        XCTAssertEqual(
+            quantizer.asymmetricInnerProduct(queryTable: table, code: code),
+            2,
+            accuracy: 1e-6
+        )
+    }
+
+    func testDensePQEvidenceRanksMatchingPatchFirst() {
+        let a = normalized([1, 0.1, 0, 0])
+        let b = normalized([0, 1, 0.1, 0])
+        let c = normalized([0, 0, 1, 0.1])
+        let quantizer = ProductQuantizer.train(
+            vectors: [a, b, c],
+            dimension: 4,
+            subvectorCount: 2,
+            centroidCount: 2,
+            iterations: 4,
+            seed: 3
+        )
+        let memory = ProductQuantizedPatchMemory(
+            quantizer: quantizer,
+            patchEmbeddings: [b, c, a]
+        )
+        let evidence = memory.evidence(query: a, quantizer: quantizer, topK: 1)
+        XCTAssertGreaterThan(evidence.maximum, 0.8)
+        XCTAssertEqual(memory.codes.count, 1, "two centroids need one bit per code; six codes pack into one byte")
+    }
+}

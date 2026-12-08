@@ -216,62 +216,68 @@ on whether all concepts occur somewhere in the global mixture. FILIP
 negatives materially improve fine-grained alignment. The common mathematical
 object is a field of local vectors rather than one global vector.
 
-This library therefore treats dense visual memory as a first-class
-multi-vector retrieval problem, independent of the model that produced the
-vectors. For a record with patch vectors p₁…pₘ and query vector q, the core
-local evidence is the mean of the top-k patch similarities:
+For a record with patch vectors p₁…pₘ and query vector q, the core local
+evidence is the mean of the top-k patch similarities:
 
     E(q, P) = mean_{j in TopK} cos(q, p_j)
 
 Top-k is a bias-variance compromise: max is dominated by estimator noise and
 unrelated clutter; averaging all patches dilutes a small object back toward
 the global representation. k=5 over a 14×14 CLIP patch grid is small enough
-to preserve locality and large enough to average one-bit estimator noise.
+to preserve locality and large enough to average quantization noise.
 
-### Compression boundary
+### Compression decision
 
 Dense fields are memory-bound before they are compute-bound. A 14×14 field
-of 512-dimensional float32 patches costs 401,408 bytes per image; the same
-field stored as Hadamard-rotated sign bits costs 12,544 bytes, a 32×
-reduction. This makes local dense evidence viable in an application archive
-without a vector database. The trade is explicit: binary signatures are an
-approximate candidate/evidence estimator, not exact cosine. They must not
-replace the int8/float global score. The correct fusion is residual:
+of 512-dimensional float32 patches costs 401,408 bytes per image. The
+2026-12 FG-CLIP probe compared the plausible compression families on real
+Catro screenshots and controlled hard negatives:
 
-    score = exact_global + w · max(0, binary_local_topk − binary_global)
+- binary bit-bit cosine and a simplified RaBitQ asymmetric estimator are
+  mathematically attractive but too noisy for close object negatives: they
+  reorder `speaker` / `black speaker` and inflate unrelated editor patches;
+- query-independent patch pruning is lossy because the crucial object may
+  occupy only a few non-salient patches; norm, uniform-grid, and
+  farthest-point subsets all degraded at least one hard-negative target;
+- scalar quantization is simple and accurate at 5–6 bits, but costs
+  62–75 KB per image field;
+- product quantization with 256 two-dimensional subspaces is the current
+  accuracy/memory frontier.
 
-Both sides of the subtraction use the same binary estimator family, so the
-comparison is apples-to-apples; the exact global score remains the base
-ranking because its estimator noise is lower. Local evidence may add
-surprise but cannot overturn the global representation by fiat.
+Held-out PQ validation used 40 images for training and 40 disjoint images
+for evaluation (7,840 training patches). With 64 centroids per 2D subspace,
+mean absolute patch-score error was 0.0040, p95 0.0047, and top-10 patch
+agreement 0.846. With 128 centroids, error fell to 0.0029 and agreement rose
+to 0.878; with 256 centroids, error was 0.0021 and agreement 0.915. On the
+controlled target probe all three variants kept `speaker` and
+`black speaker` dense evidence on the correct photo first. Codes are bit
+packed, so m=256 costs:
 
-### Pre-integration empirical boundary
+    k=64:  6 bits × 256 codes × 196 patches / 8 = 37,632 bytes/image
+    k=128: 7 bits × 256 codes × 196 patches / 8 = 43,904 bytes/image
+    k=256: 8 bits × 256 codes × 196 patches / 8 = 50,176 bytes/image
 
-A 13-image FG-CLIP-v1 probe (quantized CoreML image/text encoders, real Catro
-screenshots plus controlled arrow/object negatives) produced the boundary
-conditions for this design:
+This overturns the earlier blanket “no PQ” position in §9 for one narrow
+reason: dense multi-vector memory multiplies vector count by two orders of
+magnitude. At that point a trained codebook stops being optional vector-
+database infrastructure and becomes the minimum viable representation. The
+codebook is still explicit, serializable, and model-versioned; it is not
+hidden global state or a per-user training dependency.
 
-- exact dense top-5 patch evidence ranked the speaker photo first for both
-  `speaker` and `black speaker`, even where global/crop fusion put a black
-  remote control ahead;
-- isolated red/blue/black arrows were strongly separable, but complex editor
-  screenshots still attracted local evidence for unrelated queries;
-- binary Hadamard-compressed dense evidence preserved the broad locality
-  signal well enough for residual fusion, while also shifting some close
-  hard negatives — hence the fusion must be conservative and benchmark-gated;
-- within-image top-k z-scores were not reliable ranking scores: cluttered
-  editor images produced high z-scores even for absent concepts. They are
-  diagnostics, not confidence.
+### Scoring boundary
 
-Norm-based patch pruning is promising but not yet sufficient: retaining the
-64 highest-norm of 196 unnormalized FG-CLIP patches preserved much of the
-red-arrow signal, while small-object behavior changed across queries. The
-initial core therefore stores the full field and treats pruning as a later
-measured compression optimization, not an assumption.
+Asymmetric scoring is mandatory: the query remains exact and only database
+patches are quantized. Quantizing both sides needlessly doubles estimator
+noise. Dense evidence may correct a global score, but it must not replace it
+without corpus calibration — cluttered editor images produce nonzero patch
+responses to absent concepts. Within-image top-k z-scores are diagnostics,
+not confidence. Product integration therefore uses dense evidence only as a
+conservative residual/arbiter together with the exact or int8 global score
+and the query-specific corpus null distribution.
 
 This module does not claim that dense patches solve compositional
 understanding. It supplies the missing mathematical substrate — compact
-multi-vector storage, integer-only scan, distributional evidence, and
+multi-vector storage, asymmetric scoring, distributional evidence, and
 residual fusion — so a fine-grained model can be evaluated honestly instead
 of being approximated by pooling hacks.
 
